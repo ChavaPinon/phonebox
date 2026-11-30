@@ -2062,3 +2062,16 @@ body.controls-top .ap-foot { order: -1; margin-bottom: 4px; }
 .pt-note { margin: auto; font-size: 12px; color: var(--muted); text-align: center; padding: 0 8px; }
 .pt-est { font-size: 10px; color: var(--muted); opacity: .85; text-align: center; }
 .pt-note[hidden], .pt-est[hidden], .pt-next[hidden], .pt-list[hidden] { display: none; }
+
+/* ---------- the panel in a browser (browser-panel.js) ----------
+   A home-screen web app on an iPad or iPhone runs full screen: under the status bar and over the home indicator, which
+   the Android and iOS apps keep out of the page themselves. The page leaves that room, and takes the height the
+   browser really shows (dvh: 100vh can be taller than the visible area there). */
+html.pb-browser { --pad-t: env(safe-area-inset-top, 0px); --pad-b: env(safe-area-inset-bottom, 0px); }
+html.pb-browser #pager, html.pb-browser .page { height: 100dvh; }
+html.pb-browser .page { padding-top: calc(10px + var(--pad-t)); padding-bottom: calc(17px + var(--pad-b)); }
+html.pb-browser #dots { bottom: var(--pad-b); }
+html.pb-browser body.controls-top #dots.pagebar:not(.pb-vertical) { top: calc(6px + var(--pad-t)); }
+html.pb-browser body.pagebar-docked:not(.pagebar-left):not(.pagebar-right) #pager,
+html.pb-browser body.pagebar-docked:not(.pagebar-left):not(.pagebar-right) .page { height: calc(100dvh - var(--pb-h)); }
+html.pb-browser body.pagebar-docked:not(.pagebar-left):not(.pagebar-right) .page { padding-bottom: calc(10px + var(--pad-b)); }

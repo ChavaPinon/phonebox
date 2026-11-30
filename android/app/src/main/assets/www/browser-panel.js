@@ -15,6 +15,9 @@
   if (window.Android || !/^https?:$/.test(location.protocol)) return;
   if (/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return;
 
+  // style.css keeps the panel clear of the status bar and the home indicator on this class (the apps do that themselves)
+  document.documentElement.classList.add('pb-browser');
+
   const API = '/agent/api';
   const HEADERS = { 'X-PhoneBox-Panel': '1' };
   const tp = (s) => (window.PhoneBoxI18n && window.PhoneBoxI18n.tp ? window.PhoneBoxI18n.tp(s) : s);
