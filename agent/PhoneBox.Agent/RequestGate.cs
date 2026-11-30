@@ -11,11 +11,15 @@ namespace PhoneBox.Agent;
 /// TLS with the certificate the app pins (handed over adb), needs the key the PhoneBox app made (read over adb), and serves
 /// only the phone API.</item>
 /// <item>The optional Wi-Fi port only serves the phone API, only over TLS, and only with the paired token.</item>
+/// <item>The optional browser port (loopback, behind tailscale serve) serves the panel's files, and the phone API only to a
+/// paired browser's cookie (see <see cref="BrowserPanel"/>).</item>
 /// </list>
 /// </summary>
 /// <param name="lanPort">The Wi-Fi listener's port, or null when the agent did not open one.</param>
+/// <param name="browserPort">The browser panel's port, or null when the agent did not open one.</param>
 /// <param name="spotifyCallback">True for the browser's return from the Spotify sign-in, which a foreign site starts.</param>
-internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink usb, int? lanPort, ConfigStore config,
+internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink usb, int? lanPort, int? browserPort,
+    BrowserPanel browserPanel, ConfigStore config,
     Func<HttpContext, bool> spotifyCallback, ILogger log)
 {
     /// <summary>
@@ -95,6 +99,25 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
                 return;
             }
         }
+        else if (browserPort is { } panelPort && ctx.Connection.LocalPort == panelPort)
+        {
+            // a browser: the panel's files for anyone who reaches the port, the API only with a paired browser's cookie
+            var path = ctx.Request.Path;
+            var isStatic = path.StartsWithSegments("/panel") || path == "/favicon.ico";
+            var paired = !isStatic && browserPanel.Find(ctx.Request.Cookies[BrowserPanel.CookieName],
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) is not null;
+            var access = BrowserPanel.Authorize(ctx.Request.Method, path, ctx.Request.Headers["X-PhoneBox-Panel"] == "1", paired);
+            if (access is BrowserPanel.Access.Denied or BrowserPanel.Access.Unauthorized)
+            {
+                ctx.Response.StatusCode = access == BrowserPanel.Access.Unauthorized ? StatusCodes.Status401Unauthorized : StatusCodes.Status403Forbidden;
+                return;
+            }
+            if (access == BrowserPanel.Access.Claim)
+                ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = 1024;
+            // a paired panel on screen counts as the phone for AI permission prompts (they wait for it, see #497)
+            if (access == BrowserPanel.Access.Api)
+                Interlocked.Exchange(ref ApprovalStore.PhoneLastSeen, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        }
         else
         {
             var host = ctx.Request.Host.Host;
@@ -113,7 +136,8 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
         if (ctx.Request.Headers.TryGetValue("X-PhoneBox-Device", out var device))
         {
             var problem = PhoneRegistry.Touch(device.ToString(), ctx.Request.Headers["X-PhoneBox-Model"].ToString(),
-                ctx.Connection.LocalPort == usb.Port ? "USB" : ctx.Connection.LocalPort == localPort ? "local" : "Wi-Fi", ctx.Request.Headers["X-PhoneBox-WebView"].ToString());
+                ctx.Connection.LocalPort == usb.Port ? "USB" : ctx.Connection.LocalPort == localPort ? "local"
+                    : ctx.Connection.LocalPort == browserPort ? "Browser" : "Wi-Fi", ctx.Request.Headers["X-PhoneBox-WebView"].ToString());
             if (problem is not null) log.LogWarning("WebView: {Problem}", problem);
         }
         // Only Android app versions are compared against the APK release in UpdateService.Status(): the iOS app has its
@@ -121,8 +145,9 @@ internal sealed class RequestGate(int localPort, string[] sameOrigins, UsbLink u
         if (!IsIosApp(ctx.Request.Headers) && ctx.Request.Headers.TryGetValue("X-PhoneBox-App", out var appVersion) && appVersion.ToString().Length is > 0 and < 32)
             UpdateService.AppVersion = appVersion.ToString();
         ctx.Response.Headers.CacheControl = "no-store";
-        // only the panel may be framed, and only by the settings page itself (the live preview)
-        ctx.Response.Headers["X-Frame-Options"] = ctx.Request.Path.StartsWithSegments("/panel") ? "SAMEORIGIN" : "DENY";
+        // only the panel may be framed, and only by the settings page itself (the live preview); nothing on the browser port
+        ctx.Response.Headers["X-Frame-Options"] = ctx.Request.Path.StartsWithSegments("/panel") && ctx.Connection.LocalPort != browserPort
+            ? "SAMEORIGIN" : "DENY";
         await next();
     }
 }

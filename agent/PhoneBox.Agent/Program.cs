@@ -51,6 +51,14 @@ var activeLanPort = lanCert is not null ? lanCfg.Port : (int?)null;
 // USB uses the same certificate as Wi-Fi; the agent hands its fingerprint to the app over adb (see UsbLink.cs)
 var usbCert = lanCert ?? Lan.Certificate(configDir);
 var usb = new UsbLink(UsbLink.FreeLoopbackPort(), Lan.Fingerprint(usbCert));
+// The panel in a browser (Settings › General › Panel in a browser): plain HTTP on loopback, meant for tailscale serve.
+// A port that collides or cannot be opened turns it off instead of stopping the agent; Settings says why.
+var browserCfg = configStore.Get().BrowserPanel;
+var browserPortProblem = !browserCfg.Enabled ? null
+    : browserCfg.Port is < 1024 or > 65535 || browserCfg.Port == Port || browserCfg.Port == usb.Port || (activeLanPort == browserCfg.Port)
+        ? "in-use" : Lan.PortProblem(browserCfg.Port, IPAddress.Loopback);
+int? activeBrowserPort = browserCfg.Enabled && browserPortProblem is null ? browserCfg.Port : null;
+var browserPanel = new BrowserPanel(configDir);
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
@@ -67,6 +75,8 @@ builder.WebHost.ConfigureKestrel(k =>
     k.Listen(IPAddress.Loopback, usb.Port, l => l.UseHttps(usbCert));
     // Wi-Fi / Tailscale: HTTPS with a pinned self-signed certificate, token required (see Lan.cs).
     if (lanCert is not null) k.Listen(IPAddress.Any, lanCfg.Port, l => l.UseHttps(lanCert));
+    // Panel in a browser: loopback only, HTTPS comes from tailscale serve in front of it (see BrowserPanel.cs).
+    if (activeBrowserPort is { } bp) k.Listen(IPAddress.Loopback, bp);
 });
 builder.Logging.ClearProviders();
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
@@ -77,6 +87,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamin
 builder.Services.AddSingleton(configStore);
 builder.Services.AddSingleton(endpoint);
 builder.Services.AddSingleton(usb);
+builder.Services.AddSingleton(browserPanel);
 builder.Services.AddSingleton<AudioControl>();
 builder.Services.AddSingleton<AppCatalog>();
 builder.Services.AddSingleton(_ => new ShortcutIconUploads(Path.Combine(configDir, "icons")));
@@ -282,7 +293,8 @@ app.MapPost("/api/controls/radio-directory/check", async (HttpRequest req, Cance
 // path the phone uses; on the local port that is simply /api/... Routing runs after this, so it sees the new path.
 app.Use((ctx, next) =>
 {
-    if (ctx.Connection.LocalPort == Port && ctx.Request.Path.StartsWithSegments("/agent/api", out var rest))
+    if ((ctx.Connection.LocalPort == Port || ctx.Connection.LocalPort == activeBrowserPort)
+        && ctx.Request.Path.StartsWithSegments("/agent/api", out var rest))
         ctx.Request.Path = "/api" + rest;
     return next(ctx);
 });
@@ -310,7 +322,7 @@ app.MapGet("/api/latency", () => Results.Json(timings.Summary()));
 
 // Security: who may reach what, by the port a request came in on (local, the phone's USB tunnel, the optional Wi-Fi
 // port). See RequestGate.
-var gate = new RequestGate(Port, SameOrigins, usb, activeLanPort, configStore,
+var gate = new RequestGate(Port, SameOrigins, usb, activeLanPort, activeBrowserPort, browserPanel, configStore,
     ctx => ctx.Request.Method == "GET" && ctx.Request.Path == "/api/controls/spotify/callback"
         && app.Services.GetRequiredService<SpotifyControl>().HasPendingState(ctx.Request.Query["state"]),
     app.Logger);
@@ -376,6 +388,77 @@ app.MapGet("/api/pair/status", (PairingCodes codes) => Results.Json(new { claims
 app.MapPost("/api/pair/claim", (HttpRequest req, ConfigStore cfg, PairingCodes codes) =>
     ClaimPairingAsync(req, cfg, codes, lanCert, lanCfg.Port, app.Logger));
 
+// ---------------------------------------------------------------- panel in a browser (see BrowserPanel.cs)
+// Settings (local port only: the browser port and the phone's ports refuse these paths): state, pairing link, unpairing.
+app.MapGet("/api/browser-panel", (HttpRequest req, ConfigStore cfg) =>
+{
+    if (req.HttpContext.Connection.LocalPort != Port) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var c = cfg.Get().BrowserPanel;
+    return Results.Json(new
+    {
+        configured = c.Enabled,
+        active = activeBrowserPort is not null,
+        port = activeBrowserPort ?? c.Port,
+        url = BrowserPanel.CleanUrl(c.Url),
+        portProblem = browserPortProblem,
+        // with a port that could not be opened, only another port (or turning it on again) needs a restart
+        restartNeeded = browserPortProblem is not null
+            ? c.Enabled && c.Port != browserCfg.Port
+            : c.Enabled != (activeBrowserPort is not null) || (activeBrowserPort is { } p && p != c.Port),
+        serveCommand = $"tailscale serve --bg {activeBrowserPort ?? c.Port}",
+        devices = browserPanel.List(),
+    });
+});
+app.MapPost("/api/browser-panel/link", (HttpRequest req, ConfigStore cfg, string? device) =>
+{
+    if (req.HttpContext.Connection.LocalPort != Port) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var c = cfg.Get().BrowserPanel;
+    if (activeBrowserPort is null) return Results.Json(new { enabled = false, configured = c.Enabled });
+    if (BrowserPanel.CleanUrl(c.Url) is not { } url) return Results.Json(new { enabled = true, needsUrl = true });
+    var name = System.Text.RegularExpressions.Regex.IsMatch(device ?? "", "^[A-Za-z0-9]{1,32}$") ? device! : "ipad";
+    var (code, expiresAt, attempt) = browserPanel.Codes.Start(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    var link = BrowserPanel.Link(url, name, code);
+    return Results.Json(new { enabled = true, link, qr = PairingCodes.Svg(link), expiresAt, attempt, claims = browserPanel.Codes.Claims });
+});
+app.MapPost("/api/browser-panel/cancel", (HttpRequest req, long attempt) =>
+{
+    if (req.HttpContext.Connection.LocalPort != Port) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    browserPanel.Codes.Cancel(attempt);
+    return Results.Ok();
+});
+app.MapGet("/api/browser-panel/status", (HttpRequest req) =>
+    req.HttpContext.Connection.LocalPort != Port ? Results.StatusCode(StatusCodes.Status403Forbidden)
+        : Results.Json(new { claims = browserPanel.Codes.Claims }));
+app.MapPost("/api/browser-panel/forget", (HttpRequest req, string? id) =>
+{
+    if (req.HttpContext.Connection.LocalPort != Port) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    browserPanel.Forget(string.IsNullOrEmpty(id) ? null : id);
+    return Results.Ok();
+});
+// The browser port: a one-time code for the cookie, and "am I paired?" for the panel's unpaired screen.
+app.MapPost("/api/browser-panel/claim", async (HttpRequest req, HttpResponse res) =>
+{
+    if (req.HttpContext.Connection.LocalPort != activeBrowserPort || req.ContentLength is > 1024)
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    BrowserPanelClaim? body = null;
+    try { body = await req.ReadFromJsonAsync<BrowserPanelClaim>(); }
+    catch (Exception ex) when (ex is JsonException or InvalidOperationException or BadHttpRequestException or IOException) { }
+    var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    if (body?.Code is not { Length: > 0 and < 64 } code || !browserPanel.Codes.Claim(code, now))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var key = browserPanel.Add(body.Name, now);
+    res.Headers.Append("Set-Cookie", BrowserPanel.CookieHeader(key));
+    app.Logger.LogInformation("browser paired ({Name})", body.Name);
+    return Results.Json(new { ok = true, pc = Environment.MachineName });
+});
+app.MapGet("/api/browser-panel/me", (HttpRequest req) =>
+{
+    if (req.HttpContext.Connection.LocalPort != activeBrowserPort) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var id = browserPanel.Find(req.Cookies[BrowserPanel.CookieName], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    return id is null ? Results.StatusCode(StatusCodes.Status401Unauthorized)
+        : Results.Json(new { name = browserPanel.NameOf(id), pc = Environment.MachineName });
+});
+
 app.MapGet("/api/lan", (ConfigStore cfg) => Results.Json(new
 {
     configured = cfg.Get().Lan.Enabled,
@@ -424,6 +507,8 @@ app.MapGet("/panel/{*file}", (string? file, HttpRequest req) =>
         ".html" => "text/html; charset=utf-8",
         ".js" => "text/javascript; charset=utf-8",
         ".css" => "text/css; charset=utf-8",
+        ".webmanifest" => "application/manifest+json",
+        ".png" => "image/png",
         _ => "application/octet-stream",
     };
     return AppPaths.Resource("www/" + file) is { } s ? Results.Stream(s, type) : Results.NotFound();

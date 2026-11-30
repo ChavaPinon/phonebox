@@ -300,7 +300,8 @@ b47da3d09583268d7bacef2d4375555313bf455af8a3ab16fd4d7ee95082826e  PhoneBoxAgent-
             devicesField.SetValue(adb, new[] { "SER1" });
             await svc.CheckAsync();
 
-            var gate = new RequestGate(8765, [], new UsbLink(8767, "unused"), null, cfg, _ => false, NullLogger.Instance);
+            var gate = new RequestGate(8765, [], new UsbLink(8767, "unused"), null, null,
+                new BrowserPanel(Path.Combine(Path.GetTempPath(), "pb-gate-" + Guid.NewGuid().ToString("N"))), cfg, _ => false, NullLogger.Instance);
             var ios = new DefaultHttpContext();
             ios.Request.Host = new HostString("localhost");
             ios.Request.Headers["X-PhoneBox-App"] = "0.1.0";

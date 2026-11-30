@@ -1083,6 +1083,18 @@ nav a.on::before { color: var(--accent); }
         </div>
         <div class="row"><button class="btn primary" id="lanPair" data-i18n="s.wifi.pair">Pair a phone over Wi-Fi</button><button class="btn" id="lanRegen" data-i18n="s.wifi.newKey">New key (unpair phones)</button><span class="hint" id="lanStatus"></span></div>
       </div>
+      <div class="card" id="browserPanelCard">
+        <h3 data-tc="Panel in a browser">Panel in a browser</h3>
+        <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="browserPanel.enabled"><span></span></label> <span data-tc="Serve the panel to a browser (an iPad's Safari) through Tailscale">Serve the panel to a browser (an iPad's Safari) through Tailscale</span></div>
+        <p class="hint" style="margin:0 0 12px" data-tc="No app to install: the panel runs in the browser and can be added to the Home Screen, where it opens full screen. The agent listens on this computer only; Tailscale Serve puts it on your tailnet with HTTPS. Install Tailscale on this computer and on the tablet, turn this on, save and restart, run the command below once in a terminal, paste the address it prints, save, then pair a browser.">No app to install: the panel runs in the browser and can be added to the Home Screen, where it opens full screen. The agent listens on this computer only; Tailscale Serve puts it on your tailnet with HTTPS. Install Tailscale on this computer and on the tablet, turn this on, save and restart, run the command below once in a terminal, paste the address it prints, save, then pair a browser.</p>
+        <div class="grid2">
+          <div class="field"><label data-tc="Port (this computer only)">Port (this computer only)</label><input type="number" min="1024" max="65535" data-bind="browserPanel.port" data-type="int"></div>
+          <div class="field"><label data-tc="Address the browser opens">Address the browser opens</label><input type="text" data-bind="browserPanel.url" placeholder="https://my-mac.tail1234.ts.net" spellcheck="false" autocomplete="off"></div>
+        </div>
+        <div class="field"><label data-tc="Command:">Command:</label><input type="text" id="bpServe" readonly value="tailscale serve --bg 8770" spellcheck="false" onclick="this.select()"></div>
+        <div id="bpDevices" class="hint" style="margin:8px 0"></div>
+        <div class="row"><button class="btn primary" id="bpPair" data-tc="Pair a browser">Pair a browser</button><button class="btn" id="bpForgetAll" data-tc="Unpair all browsers">Unpair all browsers</button><span class="hint" id="bpStatus"></span></div>
+      </div>
       <div class="card">
         <h3 data-i18n="s.updates.title">Updates</h3>
         <div class="row" style="margin-bottom:8px"><label class="switch"><input type="checkbox" data-bind="updates.auto"><span></span></label> <span data-i18n="s.updates.auto">Install new releases automatically</span></div>
@@ -4704,6 +4716,7 @@ function bindForm() {
       $('nbv').textContent = Math.round(cfg.night.brightness * 100) + '%';
       if (p === 'charge.method') renderCharge();
       if (p === 'lan.enabled') renderLanStatus();
+      if (p === 'browserPanel.enabled') renderBrowserPanel();
       if (p === 'bridge.notifications') renderBridge();
       if (p === 'claude.answerQuestions') renderClaudeAnswers();
       if (p === 'photos.source' || p === 'photos.immichUrl' || p === 'photos.immichKey') renderPhotoSource();
@@ -4771,6 +4784,85 @@ function renderLanStatus() {
     : lanInfo.active ? t('s.wifi.listening', { port: lanInfo.port }) : t('s.wifi.restartToListen');
 }
 
+// ---------------------------------------------------------------- panel in a browser (Tailscale Serve, see BrowserPanel.cs)
+let browserPanelInfo = null; // the agent's last /api/browser-panel answer
+let browserPairAttempt = 0;
+function translateBrowserPanelCard() {
+  for (const el of document.querySelectorAll('#browserPanelCard [data-tc]')) el.textContent = tc(el.dataset.tc);
+}
+async function loadBrowserPanel() {
+  translateBrowserPanelCard();
+  try {
+    const r = await fetch('/api/browser-panel');
+    if (!r.ok) return; // an agent without it (or the online demo)
+    browserPanelInfo = await r.json();
+  } catch (_) { return; }
+  renderBrowserPanel();
+}
+function renderBrowserPanel() {
+  const info = browserPanelInfo;
+  if (!info) return;
+  const want = !!cfg.browserPanel?.enabled;
+  translateBrowserPanelCard();
+  $('bpServe').value = info.serveCommand;
+  $('bpStatus').textContent = want && !info.configured ? tc('Save, then restart the agent')
+    : !want && info.configured ? tc('Save to turn it off')
+    : !info.configured ? tc('Off')
+    : info.portProblem ? tcv('Port {port} cannot be opened on this computer: choose another one', { port: info.port })
+    : info.active ? tcv('Listening on 127.0.0.1:{port}', { port: info.port }) : tc('Restart the agent to start listening');
+  const when = (ms) => (ms ? new Date(ms).toLocaleString() : tc('not yet'));
+  const devices = info.devices || [];
+  $('bpDevices').replaceChildren(...(devices.length
+    ? devices.map((d) => h('div', { class: 'row', style: 'gap:8px;margin:2px 0' },
+      h('b', {}, d.name), h('span', {}, tc('last seen') + ': ' + when(d.lastSeen)),
+      h('button', { class: 'btn sm', onclick: () => forgetBrowser(d.id) }, tc('Unpair'))))
+    : [tc('No browser is paired yet.')]));
+}
+async function forgetBrowser(id) {
+  try { await fetch('/api/browser-panel/forget' + (id ? '?id=' + encodeURIComponent(id) : ''), { method: 'POST' }); }
+  catch (_) { }
+  toast(tc(id ? 'Browser unpaired' : 'All browsers unpaired'));
+  loadBrowserPanel();
+}
+async function pairBrowser() {
+  if (JSON.stringify(cfg) !== saved) { toast(t('s.js.saveFirst'), true); return; }
+  const mine = ++browserPairAttempt;
+  let r;
+  try { r = await (await fetch('/api/browser-panel/link?device=ipad', { method: 'POST' })).json(); }
+  catch (_) { toast(tc('Could not start the pairing'), true); return; }
+  if (mine !== browserPairAttempt) return;
+  if (!r.enabled) { toast(tc(r.configured ? 'Restart the agent first' : 'Turn on "Panel in a browser" and save first'), true); return; }
+  if (r.needsUrl) { toast(tc('Paste the address Tailscale Serve printed (https://…) and save first'), true); return; }
+  const cancel = () => fetch('/api/browser-panel/cancel?attempt=' + encodeURIComponent(r.attempt), { method: 'POST' }).catch(() => {});
+  const svg = (markup) => 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(markup)));
+  const left = h('b', {}, '');
+  const box = h('div', { class: 'pair-qr' },
+    h('img', { src: svg(r.qr), alt: 'QR' }),
+    h('small', { class: 'hint' }, left));
+  $('modalBody').replaceChildren(
+    h('h3', {}, tc('Pair a browser')),
+    h('p', { class: 'hint', style: 'margin:0' }, tc('Scan the code with the tablet\'s camera, or send it the link. On an iPad or iPhone, Safari then offers to add PhoneBox to the Home Screen: open it from there and it pairs on its first start.')),
+    h('div', { class: 'pair-qrs' }, box),
+    h('p', { class: 'hint', style: 'margin:0;word-break:break-all' }, r.link),
+    h('div', { class: 'row', style: 'margin-top:8px' },
+      h('button', { class: 'btn sm', onclick: () => { navigator.clipboard?.writeText(r.link); toast(tc('Link copied')); } }, tc('Copy link'))));
+  const tick = async () => {
+    try {
+      const s = await (await fetch('/api/browser-panel/status')).json();
+      if (mine !== browserPairAttempt) return;
+      if (s.claims > r.claims) { onModalClose = () => { browserPairAttempt++; clearInterval(timer); }; closeModal(); toast(tc('Browser paired')); loadBrowserPanel(); return; }
+    } catch (_) { }
+    if (mine !== browserPairAttempt) return;
+    const ms = r.expiresAt - Date.now();
+    if (ms <= 0) { left.textContent = t('s.pair.expired'); box.classList.add('expired'); clearInterval(timer); return; }
+    left.textContent = t('s.pair.expires', { time: `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}` });
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
+  onModalClose = () => { browserPairAttempt++; clearInterval(timer); cancel(); };
+  $('modal').hidden = false;
+}
+
 async function loadInfo() {
   try {
     const i = await (await fetch('/api/info')).json();
@@ -4824,7 +4916,8 @@ async function loadInfo() {
       : tc('No LAN or Tailscale address found');
     lanInfo = lan;
     renderLanStatus();
-    $('restartBtn').hidden = !lan.restartNeeded;
+    await loadBrowserPanel();
+    $('restartBtn').hidden = !lan.restartNeeded && !browserPanelInfo?.restartNeeded;
     renderUpdate(await (await fetch('/api/update')).json());
     renderWebhooks(lan);
     const [claudeHook, codexHook, cursorHook, workbuddyHook, piHook] = await Promise.all([
@@ -5087,6 +5180,8 @@ $('wallpaperRemove').onclick = () => sendWallpaper('DELETE');
 refreshWallpaper();
 $('modalClose').onclick = closeModal;
 $('lanPair').onclick = pairOverWifi;
+$('bpPair').onclick = pairBrowser;
+$('bpForgetAll').onclick = () => { if (confirm(tc('Unpair every browser? Each one needs a new link to come back.'))) forgetBrowser(null); };
 $('modal').onclick = (e) => { if (e.target.id === 'modal') closeModal(); };
 const whTry = (fn, ok) => async () => { try { await fn(); toast(tc(ok)); loadPushed(); } catch (e) { toast(e.message, true); } };
 $('whNotify').onclick = whTry(() => postJson('/api/notify', { title: 'PhoneBox', text: tc('Hello from the settings page'), level: 'ok' }), 'Sent — look at the phone');

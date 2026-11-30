@@ -86,7 +86,8 @@ public sealed class BridgeGateTests : IAsyncLifetime
         var app = builder.Build();
         _usb = new UsbLink(_usbPort, "pin");
         _usb.SetKey("serial1", UsbKey);
-        var gate = new RequestGate(_local, [$"http://127.0.0.1:{_local}", $"http://localhost:{_local}"], _usb, _wifi, _store,
+        var gate = new RequestGate(_local, [$"http://127.0.0.1:{_local}", $"http://localhost:{_local}"], _usb, _wifi, null,
+            new BrowserPanel(Path.Combine(Path.GetTempPath(), "pb-gate-" + Guid.NewGuid().ToString("N"))), _store,
             _ => false, NullLogger.Instance);
         app.UseRouting();
         app.Use(gate.InvokeAsync);

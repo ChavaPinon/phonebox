@@ -14503,6 +14503,85 @@
   for (const [lang, label] of Object.entries(WORKBUDDY_APPROVAL_LABEL)) {
     CATALOG[lang] = { ...CATALOG[lang], 'Allow WorkBuddy approvals on the phone': label };
   }
+  // Settings › General › Panel in a browser (settings.html, tc) and the panel's pairing screens (browser-panel.js, tp).
+  // Spanish and Vietnamese; every other language shows the English text until it is translated.
+  const BROWSER_PANEL_CATALOG = {
+    es: {
+      "Panel in a browser": "Panel en el navegador",
+      "Serve the panel to a browser (an iPad's Safari) through Tailscale": "Mostrar el panel en un navegador (Safari del iPad) a través de Tailscale",
+      "No app to install: the panel runs in the browser and can be added to the Home Screen, where it opens full screen. The agent listens on this computer only; Tailscale Serve puts it on your tailnet with HTTPS. Install Tailscale on this computer and on the tablet, turn this on, save and restart, run the command below once in a terminal, paste the address it prints, save, then pair a browser.": "Sin app que instalar: el panel corre en el navegador y se puede agregar a la pantalla de inicio, donde abre a pantalla completa. El agente solo escucha en esta computadora; Tailscale Serve lo publica en tu tailnet con HTTPS. Instala Tailscale en esta computadora y en la tableta, activa esto, guarda y reinicia, ejecuta una vez en una terminal el comando de abajo, pega la dirección que muestra, guarda y luego empareja un navegador.",
+      "Port (this computer only)": "Puerto (solo esta computadora)",
+      "Address the browser opens": "Dirección que abre el navegador",
+      "Command:": "Comando:",
+      "Pair a browser": "Emparejar un navegador",
+      "Unpair all browsers": "Desemparejar todos los navegadores",
+      "Save, then restart the agent": "Guarda y luego reinicia el agente",
+      "Save to turn it off": "Guarda para desactivarlo",
+      "Off": "Apagado",
+      "Port {port} cannot be opened on this computer: choose another one": "El puerto {port} no se puede abrir en esta computadora: elige otro",
+      "Listening on 127.0.0.1:{port}": "Escuchando en 127.0.0.1:{port}",
+      "Restart the agent to start listening": "Reinicia el agente para empezar a escuchar",
+      "not yet": "todavía no",
+      "last seen": "visto por última vez",
+      "Unpair": "Desemparejar",
+      "No browser is paired yet.": "Todavía no hay navegadores emparejados.",
+      "Browser unpaired": "Navegador desemparejado",
+      "All browsers unpaired": "Todos los navegadores desemparejados",
+      "Could not start the pairing": "No se pudo iniciar el emparejamiento",
+      "Restart the agent first": "Primero reinicia el agente",
+      "Turn on \"Panel in a browser\" and save first": "Primero activa \"Panel en el navegador\" y guarda",
+      "Paste the address Tailscale Serve printed (https://…) and save first": "Primero pega la dirección que mostró Tailscale Serve (https://…) y guarda",
+      "Scan the code with the tablet's camera, or send it the link. On an iPad or iPhone, Safari then offers to add PhoneBox to the Home Screen: open it from there and it pairs on its first start.": "Escanea el código con la cámara de la tableta o mándale el enlace. En un iPad o iPhone, Safari te ofrece agregar PhoneBox a la pantalla de inicio: ábrelo desde ahí y se empareja al primer inicio.",
+      "Link copied": "Enlace copiado",
+      "Copy link": "Copiar enlace",
+      "Browser paired": "Navegador emparejado",
+      "Unpair every browser? Each one needs a new link to come back.": "¿Desemparejar todos los navegadores? Cada uno necesitará un enlace nuevo para volver.",
+    },
+    vi: {
+      "Panel in a browser": "Bảng điều khiển trong trình duyệt",
+      "Serve the panel to a browser (an iPad's Safari) through Tailscale": "Phục vụ bảng điều khiển cho trình duyệt (Safari trên iPad) qua Tailscale",
+      "No app to install: the panel runs in the browser and can be added to the Home Screen, where it opens full screen. The agent listens on this computer only; Tailscale Serve puts it on your tailnet with HTTPS. Install Tailscale on this computer and on the tablet, turn this on, save and restart, run the command below once in a terminal, paste the address it prints, save, then pair a browser.": "Không cần cài ứng dụng: bảng điều khiển chạy trong trình duyệt và có thể thêm vào Màn hình chính, nơi nó mở toàn màn hình. Tác tử chỉ lắng nghe trên máy tính này; Tailscale Serve đưa nó lên tailnet của bạn với HTTPS. Cài Tailscale trên máy tính này và trên máy tính bảng, bật tùy chọn này, lưu và khởi động lại, chạy lệnh bên dưới một lần trong cửa sổ dòng lệnh, dán địa chỉ mà nó in ra, lưu, rồi ghép đôi một trình duyệt.",
+      "Port (this computer only)": "Cổng (chỉ máy tính này)",
+      "Address the browser opens": "Địa chỉ trình duyệt mở",
+      "Command:": "Lệnh:",
+      "Pair a browser": "Ghép đôi trình duyệt",
+      "Unpair all browsers": "Hủy ghép đôi mọi trình duyệt",
+      "Save, then restart the agent": "Lưu, rồi khởi động lại tác tử",
+      "Save to turn it off": "Lưu để tắt",
+      "Off": "Đang tắt",
+      "Port {port} cannot be opened on this computer: choose another one": "Không thể mở cổng {port} trên máy tính này: hãy chọn cổng khác",
+      "Listening on 127.0.0.1:{port}": "Đang lắng nghe trên 127.0.0.1:{port}",
+      "Restart the agent to start listening": "Khởi động lại tác tử để bắt đầu lắng nghe",
+      "not yet": "chưa có",
+      "last seen": "lần cuối thấy",
+      "Unpair": "Hủy ghép đôi",
+      "No browser is paired yet.": "Chưa có trình duyệt nào được ghép đôi.",
+      "Browser unpaired": "Đã hủy ghép đôi trình duyệt",
+      "All browsers unpaired": "Đã hủy ghép đôi mọi trình duyệt",
+      "Could not start the pairing": "Không thể bắt đầu ghép đôi",
+      "Restart the agent first": "Hãy khởi động lại tác tử trước",
+      "Turn on \"Panel in a browser\" and save first": "Hãy bật \"Bảng điều khiển trong trình duyệt\" và lưu trước",
+      "Paste the address Tailscale Serve printed (https://…) and save first": "Hãy dán địa chỉ mà Tailscale Serve in ra (https://…) và lưu trước",
+      "Scan the code with the tablet's camera, or send it the link. On an iPad or iPhone, Safari then offers to add PhoneBox to the Home Screen: open it from there and it pairs on its first start.": "Quét mã bằng camera của máy tính bảng, hoặc gửi liên kết cho nó. Trên iPad hoặc iPhone, Safari sẽ đề nghị thêm PhoneBox vào Màn hình chính: mở nó từ đó và nó sẽ ghép đôi ở lần mở đầu tiên.",
+      "Link copied": "Đã sao chép liên kết",
+      "Copy link": "Sao chép liên kết",
+      "Browser paired": "Đã ghép đôi trình duyệt",
+      "Unpair every browser? Each one needs a new link to come back.": "Hủy ghép đôi mọi trình duyệt? Mỗi trình duyệt sẽ cần một liên kết mới để quay lại.",
+    },
+  };
+  for (const [lang, entries] of Object.entries(BROWSER_PANEL_CATALOG)) CATALOG[lang] = { ...CATALOG[lang], ...entries };
+  const BROWSER_PANEL_PANEL = {
+    es: {
+      "This link no longer works": "Este enlace ya no funciona",
+      "A pairing link works once, for five minutes. On the computer, open PhoneBox settings › General › Panel in a browser and make a new one.": "Un enlace de emparejamiento funciona una vez, durante cinco minutos. En la computadora, abre los ajustes de PhoneBox › General › Panel en el navegador y crea uno nuevo.",
+      "This browser is not paired": "Este navegador no está emparejado",
+      "On the computer, open PhoneBox settings › General › Panel in a browser, choose \"Pair a browser\" and open the link (or scan the QR code) on this device.": "En la computadora, abre los ajustes de PhoneBox › General › Panel en el navegador, elige \"Emparejar un navegador\" y abre el enlace (o escanea el código QR) en este dispositivo.",
+      "Add PhoneBox to your Home Screen": "Agrega PhoneBox a tu pantalla de inicio",
+      "Tap Share, then \"Add to Home Screen\", and open PhoneBox from there: it pairs on its first start and then runs full screen.\nThe link works for five minutes.": "Toca Compartir, luego \"Agregar a pantalla de inicio\", y abre PhoneBox desde ahí: se empareja al primer inicio y después corre a pantalla completa.\nEl enlace funciona durante cinco minutos.",
+      "Use it here in Safari instead": "Mejor usarlo aquí en Safari",
+    },
+  };
+  for (const [lang, entries] of Object.entries(BROWSER_PANEL_PANEL)) PANEL[lang] = { ...PANEL[lang], ...entries };
   const GUBA_CATALOG = {
     "en": {
       "Stock forum": "Stock forum",
